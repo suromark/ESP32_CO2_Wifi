@@ -26,6 +26,7 @@ WebServer server(80);
 
 char mqtt_server[40];
 char mqtt_topic[80];
+  char mqttClientId[32];
 uint32_t mqtt_interval = 5;
 bool shouldSaveConfig = false;
 
@@ -57,6 +58,16 @@ void setup() {
   Serial.begin(115200);
   display.setBrightness(0x0f);
   display.showNumberDec(0); // Status: Booting
+Serial.println("Starting CO2 Sensor...");
+
+
+// Create a unique MQTT client ID from the MAC address and set it
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  snprintf(mqttClientId, sizeof(mqttClientId), "CO2-%02X%02X%02X%02X", mac[2], mac[3], mac[4], mac[5]);
+  Serial.print("MQTT Client ID: ");
+  Serial.println(mqttClientId);
+
 
   // 1. Load MQTT Parameters from Preferences
   prefs.begin("app-settings", false);
@@ -101,6 +112,7 @@ void setup() {
     Serial.println("New MQTT Config Saved!");
   }
   prefs.end();
+Serial.println("Connecting to Co2 Sensor...");
 
   // 4. Initialize Sensors & MQTT
   mhzSerial.begin(9600, SERIAL_8N1, MHZ_RX, MHZ_TX);
@@ -109,9 +121,13 @@ void setup() {
 
   WiFi.onEvent(WiFiEvent);
   mqttClient.setServer(mqtt_server, 1883);
+    mqttClient.setClientId(mqttClientId);
     mqttClient.onConnect([](bool sessionPresent) {
     Serial.println("Connected to Mosquitto!");
   });
+
+  // Ensure we start MQTT now that WiFi is connected
+  connectToMqtt();
 
   // Setup minimal HTTP API
   server.on("/co2", HTTP_GET, handleGetCo2);
@@ -129,7 +145,23 @@ void loop() {
   static unsigned long lastMqttPublish = 0;
   unsigned long displayInterval = 5000; // Update display every 5 seconds
   unsigned long mqttInterval = mqtt_interval * 1000; // Convert seconds to milliseconds
+
   
+if( WiFi.status() != WL_CONNECTED ) {
+  Serial.println("WiFi not connected, attempting to reconnect...");
+  WiFi.reconnect();
+    delay(1000);
+    return;
+  }
+
+if(mqttClient.connected() == false) {
+  Serial.println("MQTT not connected, attempting to reconnect...");
+  connectToMqtt();
+    delay(1000);
+    return;
+  }
+
+
   unsigned long currentTime = millis();
   
   // Update display every 5 seconds
@@ -137,16 +169,23 @@ void loop() {
     lastDisplayUpdate = currentTime;
     int co2 = myMHZ19.getCO2();
     display.showNumberDec(co2);
+    Serial.println("Updated display with CO2: " + String(co2));
   }
   
   // Publish to MQTT according to configured interval
-  if (currentTime - lastMqttPublish > mqttInterval) {
+  if (lastMqttPublish == 0 || currentTime - lastMqttPublish > mqttInterval) {
     lastMqttPublish = currentTime;
     int co2 = myMHZ19.getCO2();
     
     if (mqttClient.connected()) {
       String payload = "{\"co2\":" + String(co2) + ",\"uptime\":" + String(currentTime) + "}";
       mqttClient.publish(mqtt_topic, 1, true, payload.c_str());
-    }
+     Serial.print("Published to ");
+        Serial.println(mqtt_topic);
+      }
+      else
+      {
+        Serial.println("MQTT not connected, cannot publish");
+      }    
   }
 }
