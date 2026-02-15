@@ -54,10 +54,23 @@ void handleGetCo2() {
   server.send(200, "application/json", payload);
 }
 
+// HTTP handler: reset WiFiManager and restart into setup mode
+void handleResetAll() {
+  server.send(200, "text/plain", "Resetting WiFiManager and restarting...");
+  delay(500); // Give time for response to be sent
+  
+  WiFiManager wm;
+  wm.resetSettings();
+  
+  delay(500);
+  ESP.restart();
+}
+
 void setup() {
   Serial.begin(115200);
-  display.setBrightness(0x0f);
+  display.setBrightness(0x08);
   display.showNumberDec(0); // Status: Booting
+  display.setSegments((const uint8_t[]){0b01111100, 0b01011100, 0b01011100, 0b01111000}); // Status: Booting (b, o, o, t)
 Serial.println("Starting CO2 Sensor...");
 
 
@@ -131,8 +144,9 @@ Serial.println("Connecting to Co2 Sensor...");
 
   // Setup minimal HTTP API
   server.on("/co2", HTTP_GET, handleGetCo2);
+  server.on("/reset_all", HTTP_GET, handleResetAll);
   server.on("/", HTTP_GET, []() {
-    server.send(200, "text/plain", "CO2 Sensor API. Call /co2 for current measurement.");
+    server.send(200, "text/plain", "CO2 Sensor API. Call /co2 for current measurement. Call /reset_all to reset WiFi settings and restart into AP mode.");
   });
   server.begin();
   Serial.println("HTTP server started");
